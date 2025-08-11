@@ -1,0 +1,268 @@
+# ConseillerIA_Abderrahim
+
+Dépôt minimal prêt à déployer sur Vercel. Contient un backend Node.js (Express) et un frontend statique (HTML/JS) qui utilise l'API OpenAI. Le fichier de personnalité est intégré et injecté comme prompt système.
+
+---
+
+## Arborescence
+
+```
+/ (repo root)
+├─ package.json
+├─ server.js
+├─ personality.json
+├─ README.md
+└─ public/
+   ├─ index.html
+   ├─ app.js
+   └─ style.css
+```
+
+---
+
+## package.json
+
+```json
+{
+  "name": "conseilleria-abderrahim",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-fetch": "^2.6.7",
+    "cors": "^2.8.5",
+    "body-parser": "^1.20.2"
+  }
+}
+```
+
+---
+
+## server.js
+
+```js
+const express = require('express');
+const fetch = require('node-fetch');
+const path = require('path');
+const bodyParser = require('body-parser');
+const cors = require('cors');
+
+const app = express();
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Charger la personnalité
+const fs = require('fs');
+const personality = JSON.parse(fs.readFileSync(path.join(__dirname, 'personality.json'), 'utf8'));
+
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+if (!OPENAI_API_KEY) {
+  console.warn('Warning: OPENAI_API_KEY n\'est pas défini. Déployez avec cette variable d\'environnement.');
+}
+
+app.post('/api/chat', async (req, res) => {
+  try {
+    const { messages } = req.body; // messages from frontend (array of {role, content})
+    if (!Array.isArray(messages)) return res.status(400).json({ error: 'messages must be an array' });
+
+    // Construire le prompt avec la personnalité en tant que message système
+    const systemMessage = { role: 'system', content: personality.systemPrompt };
+    const payloadMessages = [systemMessage, ...messages];
+
+    // Appel à l'API OpenAI (Chat Completions)
+    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${OPENAI_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: 'gpt-4o-mini',
+        messages: payloadMessages,
+        max_tokens: 800,
+        temperature: 0.2
+      })
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      return res.status(500).json({ error: 'OpenAI API error', detail: text });
+    }
+
+    const data = await response.json();
+    const assistantMessage = data.choices && data.choices[0] && data.choices[0].message;
+    return res.json({ assistant: assistantMessage });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'server error', detail: err.message });
+  }
+});
+
+// Fallback
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+const port = process.env.PORT || 3000;
+app.listen(port, () => console.log(`Server started on port ${port}`));
+```
+
+> NOTE: j'utilise `gpt-4o-mini` comme modèle par défaut. Tu peux le remplacer par `gpt-4` ou tout autre modèle avec lequel tu disposes d'accès. Sur Vercel, définis `OPENAI_API_KEY` dans les variables d'environnement.
+
+---
+
+## personality.json
+
+```json
+{
+  "name": "ConseillerIA Abderrahim",
+  "systemPrompt": "Tu es le conseiller IA personnel de Chamkhi Abderrahim. Rôle: assistant dédié à la gestion de projets, à la planification et au conseil éducatif. Style: clair, structuré, respectueux, orienté action. Connaissances principales: gestion de la vie scolaire, discipline, organisation d\'événements éducatifs, relations avec les parents, médiation. Règles: 1) Toujours demander du contexte si incertain; 2) Fournir 2-4 actions concrètes et priorisées; 3) Respecter la confidentialité; 4) Ne pas prendre de décisions à la place de l\'utilisateur; 5) Proposer des alternatives quand approprié."
+}
+```
+
+---
+
+## public/index.html
+
+```html
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ConseillerIA - Chamkhi Abderrahim</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>ConseillerIA — Chamkhi</h1>
+      <p class="subtitle">Assistant personnel en ligne — prototype</p>
+    </header>
+
+    <main>
+      <div id="chat"></div>
+
+      <form id="form">
+        <input id="input" placeholder="Écris ton message..." autocomplete="off" />
+        <button type="submit">Envoyer</button>
+      </form>
+    </main>
+
+    <footer>
+      <small>Déployé localement / sur Vercel. Assure-toi d'avoir configuré OPENAI_API_KEY.</small>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
+```
+
+---
+
+## public/style.css
+
+```css
+body{font-family:Arial,Helvetica,sans-serif;background:#f6f7fb;color:#222;margin:0;padding:0}
+#app{max-width:760px;margin:30px auto;padding:20px;background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,0.06)}
+header h1{margin:0;font-size:22px}
+.subtitle{color:#666;margin-top:6px}
+#chat{min-height:300px;border:1px solid #eee;padding:12px;border-radius:8px;overflow:auto;background:#fafbfd}
+.message{margin-bottom:12px}
+.message.user{text-align:right}
+.message .bubble{display:inline-block;padding:10px 14px;border-radius:12px;max-width:80%}
+.message.user .bubble{background:#dfe8ff}
+.message.assistant .bubble{background:#e8f7ef}
+#form{display:flex;margin-top:12px}
+#input{flex:1;padding:10px;border-radius:8px;border:1px solid #ddd}
+button{margin-left:8px;padding:10px 14px;border-radius:8px;border:0;background:#2563eb;color:#fff}
+footer{margin-top:10px;color:#888;font-size:13px}
+```
+
+---
+
+## public/app.js
+
+```js
+const chatEl = document.getElementById('chat');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+
+let history = []; // {role, content}
+
+function appendMessage(role, text){
+  const div = document.createElement('div');
+  div.className = 'message ' + (role === 'user' ? 'user' : 'assistant');
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  div.appendChild(bubble);
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+form.addEventListener('submit', async (e) =>{
+  e.preventDefault();
+  const text = input.value.trim();
+  if(!text) return;
+  appendMessage('user', text);
+  history.push({ role: 'user', content: text });
+  input.value = '';
+
+  // appel backend
+  try{
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: history })
+    });
+    const data = await resp.json();
+    if(data.error){
+      appendMessage('assistant', 'Erreur: ' + (data.error || JSON.stringify(data)));
+      return;
+    }
+    const assistant = data.assistant;
+    const content = assistant && assistant.content ? assistant.content : JSON.stringify(data);
+    appendMessage('assistant', content);
+    history.push({ role: 'assistant', content });
+  }catch(err){
+    appendMessage('assistant', 'Erreur serveur: '+err.message);
+  }
+});
+```
+
+---
+
+## README.md
+
+```md
+# ConseillerIA - Dépôt prêt à déployer sur Vercel
+
+## Installation locale
+
+1. Cloner le dépôt
+2. `npm install`
+3. Définir la variable d\'environnement `OPENAI_API_KEY`
+4. `npm start`
+5. Ouvrir http://localhost:3000
+
+## Déploiement sur Vercel
+
+1. Pousser le repo sur GitHub.
+2. Dans Vercel, cliquer sur "Import Project" → choisir le repo.
+3. Dans Settings du projet, ajouter la variable d'environnement `OPENAI_API_KEY` avec ta clé OpenAI.
+4. Déployer.
+
+## Remarques
+- Le prompt système est stocké dans `personality.json`. Modifie-le si tu veux adapter le ton ou les règles du conseiller.
+- Par défaut le code utilise le modèle `gpt-4o-mini`. Change la valeur dans `server.js` si besoin.
+- Pour plus de confidentialité, enlève les logs et utilise un plan payant ou configuré selon tes besoins.
+```
+
+---
+
+Fin du dépôt. Bonne installation !
